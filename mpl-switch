@@ -44,7 +44,10 @@ For the command 'set-option', two keys are currently supported:
   make-cmd      This can be used to override the default 'make'.
                 For example: mpl-switch set-option make-cmd gmake
   gmp-dir       Tell the installer where GMP is installed.
-                For example: mpl-switch set-option gmp-dir $(brew --prefix gmp)
+                For example, with Homebrew:
+                  mpl-switch set-option gmp-dir $(brew --prefix gmp)
+                Or with MacPorts:
+                  mpl-switch set-option gmp-dir /opt/local
 """
 
 def printUsageAndDie():
@@ -181,9 +184,12 @@ def guess_system():
 def do_GMP_recommendations():
   g = guess_system()
   if g == 'mac':
-    sys.stderr.write("It looks like you're on a Mac. We recommend using Homebrew:\n")
+    sys.stderr.write("It looks like you're on a Mac. If you use Homebrew:\n")
     sys.stderr.write("  brew install gmp\n")
     sys.stderr.write("  mpl-switch set-option gmp-dir $(brew --prefix gmp)\n")
+    sys.stderr.write("Or, if you use MacPorts:\n")
+    sys.stderr.write("  sudo port install gmp\n")
+    sys.stderr.write("  mpl-switch set-option gmp-dir /opt/local\n")
   elif g == 'ubuntu':
     sys.stderr.write("It looks like you're on Ubuntu. You might just need to do this:\n")
     sys.stderr.write("  apt install libgmp-dev\n")
