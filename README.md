@@ -45,6 +45,15 @@ To see installed versions and which is currently selected:
 $ mpl-switch list
 ```
 
+To set default command-line arguments for the currently selected version
+(these are passed to `mpl` before any arguments you give on the command line,
+and are remembered separately for each installed version):
+```
+$ mpl-switch set-defaults -default-type int64 -default-type word64
+$ mpl-switch show-defaults
+$ mpl-switch clear-defaults
+```
+
 ## Example
 
 Here's an example on my machine.

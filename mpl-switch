@@ -7,6 +7,7 @@ import tempfile
 import subprocess
 import json
 import shutil
+import shlex
 
 HOME = os.path.expanduser("~")
 
@@ -39,6 +40,16 @@ Commands:
   init                initialize the .mpl directory
   set-option <K> <V>  set a key-value pair
   show-options        show all key-value pairs that have been set
+  set-defaults <ARGS...>
+                      set default command-line arguments for the currently
+                      selected version. These are passed to mpl before any
+                      arguments given on the command line.
+                      For example:
+                        mpl-switch set-defaults -default-type int64 -codegen c
+  show-defaults [REF] show the default arguments for a version
+                      (the currently selected version if REF is omitted)
+  clear-defaults      clear the default arguments for the currently
+                      selected version
 
 For the command 'set-option', two keys are currently supported:
   make-cmd      This can be used to override the default 'make'.
@@ -57,7 +68,7 @@ def printUsageAndDie():
 
 MPL_SCRIPT_TEMPLATE = """\
 #!/bin/bash
-{} "$@"
+{}{} "$@"
 """
 
 DEFAULT_MPL_SCRIPT = """\
@@ -78,12 +89,31 @@ def executableMPLPath(version):
   return mplCmd
 
 
+def shellJoin(args):
+  return " ".join(shlex.quote(a) for a in args)
+
+
+def getDefaults(info, version):
+  return info.get("defaults", {}).get(version, [])
+
+
+def defaultsMsg(info, version):
+  defaults = getDefaults(info, version)
+  if len(defaults) == 0:
+    return None
+  return "defaults: {}".format(shellJoin(defaults))
+
+
 def writeMPLScript(version):
   if version is None:
     scriptText = DEFAULT_MPL_SCRIPT
   else:
-    mplCmd = executableMPLPath(version)
-    scriptText = MPL_SCRIPT_TEMPLATE.format(mplCmd)
+    with open(DOTMPL_INFO, 'r') as file:
+      info = json.load(file)
+    mplCmd = shlex.quote(executableMPLPath(version))
+    defaults = getDefaults(info, version)
+    defaultsText = "" if len(defaults) == 0 else " " + shellJoin(defaults)
+    scriptText = MPL_SCRIPT_TEMPLATE.format(mplCmd, defaultsText)
   with open(DOTMPL_BIN_MPL, 'w') as file:
     file.write(scriptText)
   ensureExecutable(DOTMPL_BIN_MPL)
@@ -271,6 +301,9 @@ def doCurrent():
     maybeTag = info["tags"][x] if "tags" in info and x in info["tags"] else None
     tagMsg = " (git tag: {})".format(maybeTag) if maybeTag is not None and maybeTag != x else ""
     print("{}{}".format(x, tagMsg))
+    dmsg = defaultsMsg(info, x)
+    if dmsg is not None:
+      print(dmsg)
   else:
     print("no version currently selected")
     print("(to select: mpl-switch select <COMMIT|TAG>)")
@@ -522,6 +555,9 @@ def doList():
       print("  * {}{}".format(x, tagMsg))
     else:
       print("    {}{}".format(x, tagMsg))
+    dmsg = defaultsMsg(info, x)
+    if dmsg is not None:
+      print("        {}".format(dmsg))
 
   print("INSTALLED VERSIONS:")
   for x in commits:
@@ -580,6 +616,75 @@ def doShowOptions():
     print(row_fmt_str.format(k, v))
 
 # ===========================================================================
+# mpl-switch set-defaults <ARGS...>
+# mpl-switch show-defaults [REF]
+# mpl-switch clear-defaults
+
+def getCurrentOrDie(info):
+  if "current" not in info:
+    sys.stderr.write("ERROR: no version currently selected\n")
+    sys.stderr.write("(to select: mpl-switch select <COMMIT|TAG>)\n")
+    sys.exit(1)
+  return info["current"]
+
+
+def updateDefaults(newDefaults):
+  with open(DOTMPL_INFO, 'r') as file:
+    info = json.load(file)
+  current = getCurrentOrDie(info)
+
+  if "defaults" not in info:
+    info["defaults"] = {}
+  if len(newDefaults) == 0:
+    info["defaults"].pop(current, None)
+  else:
+    info["defaults"][current] = newDefaults
+
+  with open(DOTMPL_INFO, 'w') as file:
+    json.dump(info, file)
+
+  writeMPLScript(current)
+  return current
+
+
+def doSetDefaults():
+  checkInitialized()
+
+  if len(sys.argv) < 3:
+    printUsageAndDie()
+
+  args = sys.argv[2:]
+  current = updateDefaults(args)
+  print("set defaults for {}: {}".format(current, shellJoin(args)))
+
+
+def doClearDefaults():
+  checkInitialized()
+
+  if len(sys.argv) > 2:
+    printUsageAndDie()
+
+  current = updateDefaults([])
+  print("cleared defaults for {}".format(current))
+
+
+def doShowDefaults():
+  checkInitialized()
+
+  if len(sys.argv) > 3:
+    printUsageAndDie()
+
+  with open(DOTMPL_INFO, 'r') as file:
+    info = json.load(file)
+
+  version = sys.argv[2] if len(sys.argv) == 3 else getCurrentOrDie(info)
+  defaults = getDefaults(info, version)
+  if len(defaults) == 0:
+    print("(none)")
+  else:
+    print(shellJoin(defaults))
+
+# ===========================================================================
 
 if len(sys.argv) < 2:
   printUsageAndDie()
@@ -604,6 +709,12 @@ elif cmd == "set-option":
   doSetOption()
 elif cmd == "show-options":
   doShowOptions()
+elif cmd == "set-defaults":
+  doSetDefaults()
+elif cmd == "show-defaults":
+  doShowDefaults()
+elif cmd == "clear-defaults":
+  doClearDefaults()
 else:
   sys.stderr.write("unknown command: {}\n".format(cmd))
   printUsageAndDie()
